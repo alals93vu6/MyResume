@@ -178,7 +178,7 @@ document.addEventListener('DOMContentLoaded', handleResponsiveImages);
 // PDF內容重組函數
 function reorganizeContentForPDF(clonedContent) {
     try {
-        const mainRow = clonedContent.querySelector('.row');
+        const mainRow = clonedContent.querySelector(':scope > .row');
         if (!mainRow) {
             console.error('找不到 .row 元素');
             return;
