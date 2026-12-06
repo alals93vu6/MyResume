@@ -490,4 +490,76 @@ body {
   .right-column .section-card { flex: initial; }
 }
 
+/* 放大照片中的人物，維持頭像框和頁首大小。 */
+.profile-header .profile-image {
+    position: relative;
+    width: 120px;
+    height: 120px;
+    border: 3px solid #fff;
+    border-radius: 50%;
+    overflow: hidden;
+    flex: none;
+}
+.profile-header .profile-image img {
+    position: absolute;
+    left: 50%;
+    top: 49%;
+    width: 139%;
+    height: auto;
+    max-width: none;
+    transform: translate(-50%, -46%);
+    border: 0;
+    border-radius: 0 !important;
+}
+@media (max-width: 768px) {
+    .profile-header .profile-image { width: 100px; height: 100px; }
+}
+@media print {
+    .profile-header .profile-image { width: 72px; height: 72px; }
+    .profile-header .profile-image img { width: 139% !important; height: auto !important; }
+}
 
+/* PDF 使用固定尺寸與獨立分頁，不套用網頁版的等高或手機排版。 */
+.resume-pdf-dock { position: fixed; left: -10000px; top: 0; width: 188mm; }
+.resume-pdf-sheet {
+    width: 100%;
+    display: flow-root;
+    background: #fff;
+    color: #292f35;
+    font: 13px/1.55 "Microsoft JhengHei", "微軟正黑體", Arial, sans-serif;
+}
+.resume-pdf-sheet .resume-pdf-columns {
+    display: grid;
+    grid-template-columns: minmax(0, 37fr) minmax(0, 63fr);
+    gap: 16px;
+    align-items: start;
+}
+.resume-pdf-sheet .profile-header {
+    text-align: left;
+    margin: 0 0 16px !important;
+    padding: 14px 18px;
+}
+.resume-pdf-sheet .profile-header .row { flex-direction: row; flex-wrap: nowrap; }
+.resume-pdf-sheet .profile-header .profile-image { width: 92px; height: 92px; margin: 0; }
+.resume-pdf-sheet .profile-header .name { font-size: 25px; }
+.resume-pdf-sheet .profile-header .title { font-size: 14px; }
+.resume-pdf-sheet .section-card {
+    height: auto;
+    min-height: 0;
+    padding: 14px 15px;
+    margin: 0 0 12px !important;
+    box-shadow: none;
+    opacity: 1 !important;
+    transform: none !important;
+    transition: none !important;
+}
+.resume-pdf-sheet .section-title { font-size: 18px; margin-bottom: 12px; }
+.resume-pdf-sheet .experience-item { margin-bottom: 13px !important; }
+.resume-pdf-sheet .experience-item:last-child { margin-bottom: 0 !important; }
+.resume-pdf-sheet .experience-item h3 { font-size: 16px; }
+.resume-pdf-sheet .experience-details { padding-left: 17px; }
+.resume-pdf-sheet .experience-details li { font-size: 13px; }
+.resume-pdf-sheet .skill-category .row { flex-wrap: wrap; }
+.resume-pdf-sheet .autobiography-content { line-height: 1.65; }
+.resume-pdf-sheet .autobiography-content h3 { font-size: 15px; }
+.resume-pdf-sheet .autobiography-content p { font-size: 13px; }

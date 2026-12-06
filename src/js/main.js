@@ -3,88 +3,65 @@ document.addEventListener('DOMContentLoaded', function() {
     const downloadBtn = document.getElementById('download-pdf');
     const resumeContent = document.getElementById('resume-content');
 
-    downloadBtn.addEventListener('click', function() {
-        // 顯示處理中訊息
-        showMessage('正在生成PDF，請稍候...', 'info');
-        
-        // 隱藏下載按鈕
-        const downloadSection = document.querySelector('.download-section');
-        downloadSection.style.display = 'none';
+    downloadBtn?.addEventListener('click', async function() {
+        if (downloadBtn.disabled) return;
+        downloadBtn.disabled = true;
+        showMessage('正在生成 PDF，請稍候...', 'info');
+        const dock = document.createElement('div');
+        dock.className = 'resume-pdf-dock';
+        dock.setAttribute('aria-hidden', 'true');
+        document.body.append(dock);
 
-        // 克隆內容並創建一個乾淨的容器
-        const clonedContent = resumeContent.cloneNode(true);
-        
-        // 重組PDF版本的內容結構
-        reorganizeContentForPDF(clonedContent);
-        
-        // 創建臨時容器
-        const tempContainer = document.createElement('div');
-        tempContainer.style.cssText = `
-            position: absolute;
-            left: -9999px;
-            top: 0;
-            width: 794px;
-            background: white;
-            font-family: 'Microsoft JhengHei', '微軟正黑體', Arial, sans-serif;
-            font-size: 14px;
-            line-height: 1.6;
-            color: #333;
-        `;
-        tempContainer.appendChild(clonedContent);
-        document.body.appendChild(tempContainer);
+        try {
+            if (typeof html2pdf !== 'function') throw new Error('PDF 轉換元件未載入');
+            const sheets = buildResumePdfSheets(resumeContent);
+            dock.append(...sheets);
+            await document.fonts?.ready;
+            await Promise.all(Array.from(dock.querySelectorAll('img'), img => img.decode().catch(() => {})));
 
-        // 等待一下讓瀏覽器渲染
-        setTimeout(function() {
-            // 設置 PDF 選項
-            const opt = {
-                margin: [15, 15, 15, 15],
-                filename: '蘇明凱_履歷.pdf',
-                image: { 
-                    type: 'jpeg', 
-                    quality: 0.92 
-                },
-                html2canvas: { 
+            const options = {
+                margin: 11,
+                enableLinks: false,
+                html2canvas: {
                     scale: 2,
-                    useCORS: true,
-                    allowTaint: true,
-                    backgroundColor: '#ffffff',
-                    width: 794,
-                    height: clonedContent.scrollHeight,
+                    windowWidth: 1200,
+                    // 擷取容器固定在視窗頂端，不沿用履歷頁面的捲動位置。
                     scrollX: 0,
-                    scrollY: 0
+                    scrollY: 0,
+                    useCORS: true,
+                    backgroundColor: '#fff'
                 },
-                jsPDF: { 
-                    unit: 'px', 
-                    format: [794, 1123], 
-                    orientation: 'portrait',
-                    hotfixes: ['px_scaling']
-                }
+                jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait', compress: true }
             };
-
-            // 生成 PDF
-            html2pdf().set(opt).from(clonedContent).save().then(function() {
-                // 清理臨時容器
-                document.body.removeChild(tempContainer);
-                
-                // 恢復下載按鈕
-                downloadSection.style.display = 'block';
-                
-                // 顯示成功消息
-                showMessage('PDF 下載成功！', 'success');
-            }).catch(function(error) {
-                // 清理臨時容器
-                if (document.body.contains(tempContainer)) {
-                    document.body.removeChild(tempContainer);
+            let pdf;
+            for (const sheet of sheets) {
+                const worker = html2pdf().set(options).from(sheet);
+                const container = await worker.toContainer().get('container');
+                // 固定擷取原點，避免窄視窗把 A4 容器置中後裁掉右側。
+                Object.assign(container.style, { left: '0', right: 'auto', margin: '0' });
+                const canvas = await worker.toCanvas().get('canvas');
+                if (!canvas.width || !canvas.height) throw new Error('PDF 頁面未正確繪製');
+                if (!pdf) {
+                    pdf = await worker.toPdf().get('pdf');
+                    const seedPages = pdf.getNumberOfPages();
+                    pdf.addPage();
+                    for (let page = seedPages; page > 0; page--) pdf.deletePage(page);
+                } else {
+                    pdf.addPage();
                 }
-                
-                // 恢復下載按鈕
-                downloadSection.style.display = 'block';
-                
-                // 顯示錯誤消息
-                showMessage('PDF 下載失敗，請稍後再試', 'error');
-                console.error('PDF生成錯誤:', error);
-            });
-        }, 500);
+                const scale = Math.min(188 / canvas.width, 275 / canvas.height);
+                const width = canvas.width * scale;
+                pdf.addImage(canvas.toDataURL('image/jpeg', 0.94), 'JPEG', (210 - width) / 2, 11, width, canvas.height * scale);
+            }
+            pdf.save('蘇明凱_履歷.pdf');
+            showMessage('PDF 下載成功！', 'success');
+        } catch (error) {
+            showMessage('PDF 下載失敗，請確認以 HTTP 開啟頁面後重試', 'error');
+            console.error('PDF 生成錯誤:', error);
+        } finally {
+            dock.remove();
+            downloadBtn.disabled = false;
+        }
     });
 
     // 圖片替換功能
@@ -154,126 +131,52 @@ document.addEventListener('DOMContentLoaded', function() {
     });
 });
 
-// 響應式圖片處理
-function handleResponsiveImages() {
-    const profileImg = document.getElementById('profile-img');
-    
-    function updateImageSize() {
-        if (window.innerWidth <= 768) {
-            profileImg.style.width = '100px';
-            profileImg.style.height = '100px';
-        } else {
-            profileImg.style.width = '120px';
-            profileImg.style.height = '120px';
-        }
+// 每張 A4 獨立繪製，避免畫布或瀏覽器寬度決定分頁。
+function buildResumePdfSheets(root) {
+    const header = root?.querySelector('.profile-header');
+    const sidebar = root?.querySelector('.left-column');
+    const work = root?.querySelector('.right-column .section-card');
+    const bio = root?.querySelector('section.autobiography-content');
+    if (!header || sidebar?.children.length !== 3 || !work || !bio) {
+        throw new Error('缺少匯出所需的履歷區塊');
     }
-    
-    updateImageSize();
-    window.addEventListener('resize', updateImageSize);
-}
+    const [contact, skills, certificates] = sidebar.children;
+    const entries = Array.from(work.querySelectorAll('.experience-item'));
 
-// 初始化響應式圖片
-document.addEventListener('DOMContentLoaded', handleResponsiveImages);
-
-// PDF內容重組函數
-function reorganizeContentForPDF(clonedContent) {
-    try {
-        const mainRow = clonedContent.querySelector(':scope > .row');
-        if (!mainRow) {
-            console.error('找不到 .row 元素');
-            return;
-        }
-        
-        const leftColumn = mainRow.querySelector('.left-column');
-        const rightColumn = mainRow.querySelector('.right-column');
-        
-        if (!leftColumn || !rightColumn) {
-            console.error('找不到左欄或右欄元素');
-            return;
-        }
-        
-        // 獲取各個區塊
-        const personalInfo = leftColumn.querySelector('.section-card:nth-child(1)'); // 個人資料
-        const skills = leftColumn.querySelector('.section-card:nth-child(2)'); // 技術專長
-        const certificates = leftColumn.querySelector('.section-card:nth-child(3)'); // 證照
-        const experiences = rightColumn.querySelector('.section-card');
-        
-        if (!personalInfo || !skills || !certificates || !experiences) {
-            console.error('找不到必要的區塊元素');
-            return;
-        }
-        
-        // 獲取所有經驗項目
-        const allExperiences = experiences.querySelectorAll('.experience-item');
-        const page1Experiences = Array.from(allExperiences).filter(exp => 
-            exp.getAttribute('data-pdf-page') === '1'
-        );
-        const page2Experiences = Array.from(allExperiences).filter(exp => 
-            exp.getAttribute('data-pdf-page') === '2'
-        );
-        
-        // 清空原始結構
-        mainRow.innerHTML = '';
-        
-        // 創建第一頁內容
-        const page1 = document.createElement('div');
-        page1.className = 'row page-one';
-        page1.innerHTML = `
-            <div class="col-lg-5 col-md-12 left-column">
-            </div>
-            <div class="col-lg-7 col-md-12 right-column">
-                <section class="section-card">
-                    <h2 class="section-title">開發經驗</h2>
-                </section>
-            </div>
-        `;
-        
-        // 添加左欄內容到第一頁
-        page1.querySelector('.left-column').appendChild(personalInfo.cloneNode(true));
-        page1.querySelector('.left-column').appendChild(certificates.cloneNode(true));
-        
-        // 添加第一頁經驗
-        const page1ExperienceSection = page1.querySelector('.section-card');
-        page1Experiences.forEach(exp => {
-            page1ExperienceSection.appendChild(exp.cloneNode(true));
-        });
-        
-        // 為第一頁最後一個經驗添加分頁標記
-        const lastPage1Exp = page1ExperienceSection.lastElementChild;
-        if (lastPage1Exp) {
-            lastPage1Exp.classList.add('page-break-after');
-        }
-        
-        // 創建第二頁內容
-        const page2 = document.createElement('div');
-        page2.className = 'row page-two';
-        page2.innerHTML = `
-            <div class="col-lg-5 col-md-12 left-column">
-            </div>
-            <div class="col-lg-7 col-md-12 right-column">
-                <section class="section-card">
-                    <h2 class="section-title">開發經驗（續）</h2>
-                </section>
-            </div>
-        `;
-        
-        // 添加技術專長到第二頁左欄
-        page2.querySelector('.left-column').appendChild(skills.cloneNode(true));
-        
-        // 添加第二頁經驗
-        const page2ExperienceSection = page2.querySelector('.section-card');
-        page2Experiences.forEach(exp => {
-            page2ExperienceSection.appendChild(exp.cloneNode(true));
-        });
-        
-        // 添加頁面到主容器
-        mainRow.appendChild(page1);
-        mainRow.appendChild(page2);
-        
-        console.log('PDF內容重組完成');
-        
-    } catch (error) {
-        console.error('PDF內容重組失敗:', error);
-        // 如果重組失敗，就使用原始內容
+    function cleanClone(node) {
+        const clone = node.cloneNode(true);
+        clone.removeAttribute('id');
+        clone.querySelectorAll('[id]').forEach(el => el.removeAttribute('id'));
+        return clone;
     }
+
+    function makeSheet() {
+        const sheet = document.createElement('div');
+        sheet.className = 'resume-pdf-sheet';
+        return sheet;
+    }
+
+    function makeColumns(sheet, leftCards, items, title) {
+        const columns = document.createElement('div');
+        columns.className = 'resume-pdf-columns';
+        const left = document.createElement('div');
+        left.append(...leftCards.map(cleanClone));
+        const right = document.createElement('section');
+        right.className = 'section-card';
+        const heading = document.createElement('h2');
+        heading.className = 'section-title';
+        heading.textContent = title;
+        right.append(heading, ...items.map(cleanClone));
+        columns.append(left, right);
+        sheet.append(columns);
+    }
+
+    const first = makeSheet();
+    first.append(cleanClone(header));
+    makeColumns(first, [contact, certificates], entries.filter(item => item.dataset.pdfPage !== '2'), '開發經驗');
+    const second = makeSheet();
+    makeColumns(second, [skills], entries.filter(item => item.dataset.pdfPage === '2'), '開發經驗（續）');
+    const third = makeSheet();
+    third.append(cleanClone(bio));
+    return [first, second, third];
 }
